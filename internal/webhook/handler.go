@@ -127,7 +127,12 @@ func (h *handler) challenge(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var payload challengePayload
 	err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxPayloadBytes), &payload)
-	if err != nil || payload.APIVersion != payloadAPIVersion || payload.Kind != payloadKind || payload.Request == nil {
+	// cert-manager's webhook client encodes the payload with a scheme that does
+	// not register webhook.acme.cert-manager.io, so requests arrive without
+	// apiVersion and kind. Accept them empty and reject only a mismatch.
+	wrongType := (payload.APIVersion != "" && payload.APIVersion != payloadAPIVersion) ||
+		(payload.Kind != "" && payload.Kind != payloadKind)
+	if err != nil || wrongType || payload.Request == nil {
 		http.Error(w, "invalid "+payloadKind, http.StatusBadRequest)
 		return
 	}
