@@ -292,6 +292,32 @@ func TestRouting(t *testing.T) {
 	}
 }
 
+// cert-manager sends the ChallengePayload without apiVersion and kind.
+func TestUntypedPayload(t *testing.T) {
+	const request = `"request":{"uid":"abc","action":"Present","type":"dns-01","key":"value","resolvedZone":"example.com.","resolvedFQDN":"_acme-challenge.example.com."}`
+	for _, body := range []string{
+		`{` + request + `}`,
+		`{"kind":"ChallengePayload",` + request + `}`,
+		`{"apiVersion":"webhook.acme.cert-manager.io/v1alpha1",` + request + `}`,
+	} {
+		solver := &fakeSolver{}
+		w := serve(t, New(&fakeAuthorizer{}, solver), http.MethodPost, solverPath, body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", w.Code, w.Body)
+		}
+		if len(solver.presented) != 1 {
+			t.Fatalf("presented %v, want one challenge", solver.presented)
+		}
+		var got challengePayload
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.APIVersion != payloadAPIVersion || got.Kind != payloadKind {
+			t.Fatalf("response = %s", w.Body)
+		}
+	}
+}
+
 func TestInvalidPayload(t *testing.T) {
 	const (
 		typeMeta = `"apiVersion":"webhook.acme.cert-manager.io/v1alpha1","kind":"ChallengePayload"`
@@ -305,7 +331,7 @@ func TestInvalidPayload(t *testing.T) {
 		{name: "empty object", body: `{}`},
 		{name: "null", body: `null`},
 		{name: "no request", body: `{` + typeMeta + `}`},
-		{name: "no API version", body: `{"kind":"ChallengePayload",` + request + `}`},
+		{name: "wrong API version", body: `{"apiVersion":"webhook.acme.cert-manager.io/v1","kind":"ChallengePayload",` + request + `}`},
 		{name: "wrong kind", body: `{"apiVersion":"webhook.acme.cert-manager.io/v1alpha1","kind":"Other",` + request + `}`},
 		{name: "trailing value", body: `{` + typeMeta + `,` + request + `} {}`},
 		{name: "duplicate member", body: `{` + typeMeta + `,` + request + `,` + request + `}`},
